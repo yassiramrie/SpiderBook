@@ -1,0 +1,151 @@
+# .github/workflows/deploy.yml
+# ─────────────────────────────────────────────────────────────────────────────
+# CI/CD Pipeline: Test → Deploy to EC2 Ubuntu 22.04
+# Trigger: every push to 'main' branch
+#
+# Required GitHub Secrets:
+#   EC2_HOST     — Public IP or domain of your EC2 instance
+#   EC2_USER     — SSH username (e.g., ubuntu)
+#   EC2_SSH_KEY  — Full content of your .pem private key
+#   APP_PORT     — Port the app runs on (e.g., 3000)
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Test & Deploy — Vespa Catalog
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+
+  # ── JOB 1: TEST ────────────────────────────────────────────────────────────
+  # Sanity checks that run BEFORE we touch the server.
+  # If any test fails, the deploy job is blocked.
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # TEST 1: Syntax check — catches JS parse errors before they reach the server
+      - name: Syntax check (server.js)
+        run: |
+          echo "=== TEST 1: Checking server.js syntax ==="
+          if node --check server.js; then
+            echo "PASS — server.js has no syntax errors"
+          else
+            echo ""
+            echo "FAIL — server.js has a syntax error."
+            echo "FIX  — Run 'node --check server.js' locally to see the exact line."
+            echo "       Look for: missing brackets {}, parentheses (), or commas."
+            exit 1
+          fi
+
+      # TEST 2: Verify package.json is valid JSON
+      - name: Validate package.json
+        run: |
+          echo "=== TEST 2: Validating package.json ==="
+          if node -e "require('./package.json'); console.log('PASS — package.json is valid JSON')"; then
+            :
+          else
+            echo ""
+            echo "FAIL — package.json is not valid JSON."
+            echo "FIX  — Run 'node -e \"require('./package.json')\"' locally to find the bad line."
+            echo "       Common causes: trailing commas, missing quotes, or mismatched braces."
+            exit 1
+          fi
+
+      # TEST 3: Security audit — block on HIGH or CRITICAL CVEs
+      # WHY: DevSecOps pipeline must catch vulnerable dependencies early
+      - name: npm security audit
+        run: |
+          echo "=== TEST 3: Running npm security audit ==="
+          if npm audit --audit-level=high; then
+            echo "PASS — No HIGH or CRITICAL vulnerabilities found"
+          else
+            echo ""
+            echo "FAIL — HIGH or CRITICAL vulnerabilities detected in your dependencies."
+            echo "FIX  — Run 'npm audit' locally to see the full report."
+            echo "       Then run 'npm audit fix' to auto-fix where possible."
+            echo "       For manual fixes, update the affected package in package.json."
+            exit 1
+          fi
+
+  # ── JOB 2: DEPLOY ──────────────────────────────────────────────────────────
+  # Only runs after the 'test' job passes (needs: test)
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # STEP 1: Copy source files to EC2 via SCP
+      # Files land in ~/vespa-catalog on the server
+      - name: Copy files to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          source:   "server.js,package.json,package-lock.json"
+          target:   "~/vespa-catalog"
+
+      # STEP 2: SSH in, install deps, restart app with PM2
+      - name: Install & restart via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e   # Abort immediately if any command fails
+
+            cd ~/vespa-catalog
+
+            echo "--- Installing production dependencies ---"
+            npm ci --omit=dev
+
+            echo "--- Restarting app with PM2 ---"
+            # 'reload' = zero-downtime restart; fallback to 'start' on first run
+            pm2 reload vespa-api --update-env 2>/dev/null || pm2 start server.js --name vespa-api
+
+            pm2 save
+            echo "Deploy done at $(date '+%Y-%m-%d %H:%M:%S UTC')"
+
+      # STEP 3: Post-deploy health check — hit /health to confirm app is alive
+      - name: Health check
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            echo "=== POST-DEPLOY: Health check ==="
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:${{ secrets.APP_PORT }}/health)
+            echo "Response status: $STATUS"
+            if [ "$STATUS" != "200" ]; then
+              echo ""
+              echo "FAIL — App did not respond with 200 (got: $STATUS)."
+              echo "FIX  — Check the app logs with: pm2 logs vespa-api --lines 50"
+              echo "       Common causes: .env missing on EC2, DB unreachable, wrong APP_PORT secret."
+              exit 1
+            fi
+            echo "PASS — App is live and responding on port ${{ secrets.APP_PORT }}"
+
+      - name: Notify success
+        run: echo "Pipeline complete — app is live on EC2!"
