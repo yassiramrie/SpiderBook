@@ -131,6 +131,42 @@ jobs:
               echo "PM2 already installed: $(pm2 -v)"
             fi
 
+            # --- Install Nginx if not present ---
+            if ! command -v nginx &> /dev/null; then
+              echo "Nginx not found, installing..."
+              sudo apt-get update -y
+              sudo apt-get install -y nginx
+              sudo systemctl enable nginx
+            else
+              echo "Nginx already installed: $(nginx -v 2>&1)"
+            fi
+
+            # --- Configure Nginx as reverse proxy (port 80 → APP_PORT) ---
+            sudo tee /etc/nginx/sites-available/vespa-catalog > /dev/null << 'NGINXEOF'
+            server {
+                listen 80;
+                server_name _;
+
+                location / {
+                    proxy_pass http://localhost:${{ secrets.APP_PORT }};
+                    proxy_http_version 1.1;
+                    proxy_set_header Upgrade $http_upgrade;
+                    proxy_set_header Connection 'upgrade';
+                    proxy_set_header Host $host;
+                    proxy_cache_bypass $http_upgrade;
+                }
+            }
+            NGINXEOF
+
+            # Enable the site and disable the default
+            sudo ln -sf /etc/nginx/sites-available/vespa-catalog /etc/nginx/sites-enabled/vespa-catalog
+            sudo rm -f /etc/nginx/sites-enabled/default
+
+            # Test config and reload
+            sudo nginx -t
+            sudo systemctl restart nginx
+            echo "Nginx configured and running."
+
             # --- Write .env from CI secrets (never committed to git) ---
             cat > ~/vespa-catalog/.env << EOF
             NODE_ENV=production
