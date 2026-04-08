@@ -101,7 +101,7 @@ jobs:
           host:     ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
-          source:   "server.js,package.json,init.sql"
+          source:   "server.js,package.json,init.sql,index.html"
           target:   "~/vespa-catalog"
 
       # STEP 2: Install Node.js + PM2, write .env, install deps, restart app
@@ -141,19 +141,30 @@ jobs:
               echo "Nginx already installed: $(nginx -v 2>&1)"
             fi
 
-            # --- Configure Nginx as reverse proxy (port 80 → APP_PORT) ---
+            # --- Copy index.html to Nginx static directory ---
+            sudo mkdir -p /var/www/vespa-catalog
+            sudo cp ~/vespa-catalog/index.html /var/www/vespa-catalog/index.html
+
+            # --- Configure Nginx: serve index.html + proxy API to Node.js ---
             sudo tee /etc/nginx/sites-available/vespa-catalog > /dev/null << 'NGINXEOF'
             server {
                 listen 80;
                 server_name _;
 
-                location / {
+                root /var/www/vespa-catalog;
+                index index.html;
+
+                # Serve index.html for GET /
+                location = / {
+                    try_files /index.html =404;
+                }
+
+                # Proxy API routes to Node.js
+                location ~ ^/(health|register|login) {
                     proxy_pass http://localhost:${{ secrets.APP_PORT }};
                     proxy_http_version 1.1;
-                    proxy_set_header Upgrade $http_upgrade;
-                    proxy_set_header Connection 'upgrade';
                     proxy_set_header Host $host;
-                    proxy_cache_bypass $http_upgrade;
+                    proxy_set_header X-Real-IP $remote_addr;
                 }
             }
             NGINXEOF
