@@ -33,11 +33,11 @@ jobs:
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install
 
       # TEST 1: Syntax check — catches JS parse errors before they reach the server
       - name: Syntax check (server.js)
@@ -118,7 +118,7 @@ jobs:
             cd ~/vespa-catalog
 
             echo "--- Installing production dependencies ---"
-            npm ci --omit=dev
+            npm install --omit=dev
 
             echo "--- Restarting app with PM2 ---"
             # 'reload' = zero-downtime restart; fallback to 'start' on first run
