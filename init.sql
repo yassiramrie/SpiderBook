@@ -2,8 +2,20 @@
 -- init.sql — Inisialisasi Database Vespa Catalog
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Cara pakai:
---   psql -h <RDS_ENDPOINT> -U postgres -d vespa_catalog -f init.sql
+--   psql -h <RDS_ENDPOINT> -U postgres -d postgres -f init.sql
 -- ─────────────────────────────────────────────────────────────────────────────
+
+-- ── CREATE DATABASE ───────────────────────────────────────────────────────────
+-- Connect to the default 'postgres' DB first, then create vespa_catalog.
+-- SELECT ... \gexec is the PostgreSQL way to do CREATE DATABASE IF NOT EXISTS
+-- (CREATE DATABASE cannot run inside a transaction block).
+SELECT 'CREATE DATABASE vespa_catalog'
+WHERE NOT EXISTS (
+  SELECT FROM pg_database WHERE datname = 'vespa_catalog'
+)\gexec
+
+-- Switch into the newly created (or existing) database
+\c vespa_catalog
 
 -- Aktifkan ekstensi pgcrypto (opsional, untuk gen_random_uuid jika dibutuhkan)
 -- CREATE EXTENSION IF NOT EXISTS "pgcrypto";

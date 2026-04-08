@@ -8,6 +8,11 @@
 #   EC2_USER     — SSH username (e.g., ubuntu)
 #   EC2_SSH_KEY  — Full content of your .pem private key
 #   APP_PORT     — Port the app runs on (e.g., 3000)
+#   DB_HOST      — RDS endpoint
+#   DB_PORT      — e.g., 5432
+#   DB_NAME      — e.g., vespa_catalog
+#   DB_USER      — e.g., postgres
+#   DB_PASSWORD  — RDS master password
 # ─────────────────────────────────────────────────────────────────────────────
 
 name: Test & Deploy — Vespa Catalog
@@ -20,8 +25,6 @@ on:
 jobs:
 
   # ── JOB 1: TEST ────────────────────────────────────────────────────────────
-  # Sanity checks that run BEFORE we touch the server.
-  # If any test fails, the deploy job is blocked.
   test:
     name: Run Tests
     runs-on: ubuntu-latest
@@ -67,7 +70,6 @@ jobs:
           fi
 
       # TEST 3: Security audit — block on HIGH or CRITICAL CVEs
-      # WHY: DevSecOps pipeline must catch vulnerable dependencies early
       - name: npm security audit
         run: |
           echo "=== TEST 3: Running npm security audit ==="
@@ -83,7 +85,6 @@ jobs:
           fi
 
   # ── JOB 2: DEPLOY ──────────────────────────────────────────────────────────
-  # Only runs after the 'test' job passes (needs: test)
   deploy:
     name: Deploy to EC2
     runs-on: ubuntu-latest
@@ -93,18 +94,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # STEP 1: Copy source files to EC2 via SCP
-      # Files land in ~/vespa-catalog on the server
+      # STEP 1: Copy source files + init.sql to EC2
       - name: Copy files to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
           host:     ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
-          source:   "server.js,package.json,package-lock.json"
+          source:   "server.js,package.json,init.sql"
           target:   "~/vespa-catalog"
 
-      # STEP 2: SSH in, install deps, restart app with PM2
+      # STEP 2: Install Node.js + PM2, write .env, install deps, restart app
       - name: Install & restart via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -112,7 +112,8 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
           script: |
-            set -e   # Abort immediately if any command fails
+            set -e
+
             # --- Install Node.js if not present ---
             if ! command -v node &> /dev/null; then
               echo "Node.js not found, installing..."
@@ -130,19 +131,62 @@ jobs:
               echo "PM2 already installed: $(pm2 -v)"
             fi
 
+            # --- Write .env from CI secrets (never committed to git) ---
+            cat > ~/vespa-catalog/.env << EOF
+            NODE_ENV=production
+            PORT=${{ secrets.APP_PORT }}
+            DB_HOST=${{ secrets.DB_HOST }}
+            DB_PORT=${{ secrets.DB_PORT }}
+            DB_NAME=${{ secrets.DB_NAME }}
+            DB_USER=${{ secrets.DB_USER }}
+            DB_PASSWORD=${{ secrets.DB_PASSWORD }}
+            EOF
+
             cd ~/vespa-catalog
 
             echo "--- Installing production dependencies ---"
             npm install --omit=dev
 
             echo "--- Restarting app with PM2 ---"
-            # 'reload' = zero-downtime restart; fallback to 'start' on first run
             pm2 reload vespa-api --update-env 2>/dev/null || pm2 start server.js --name vespa-api
-
             pm2 save
             echo "Deploy done at $(date '+%Y-%m-%d %H:%M:%S UTC')"
 
-      # STEP 3: Post-deploy health check — hit /health to confirm app is alive
+      # STEP 3: Run init.sql from EC2 against RDS
+      # EC2 is in the same VPC as RDS — no extra firewall rules needed
+      - name: Run init.sql on RDS via EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            echo "=== DB: Running init.sql on RDS ==="
+
+            # Install psql client if not present
+            if ! command -v psql &> /dev/null; then
+              echo "psql not found, installing..."
+              sudo apt-get install -y postgresql-client
+            fi
+
+            PGPASSWORD=${{ secrets.DB_PASSWORD }} psql \
+              -h ${{ secrets.DB_HOST }} \
+              -p ${{ secrets.DB_PORT }} \
+              -U ${{ secrets.DB_USER }} \
+              -d postgres \
+              -f ~/vespa-catalog/init.sql
+
+            if [ $? -eq 0 ]; then
+              echo "PASS — init.sql executed successfully."
+            else
+              echo ""
+              echo "FAIL — Could not run init.sql on RDS."
+              echo "FIX  — Check DB_HOST, DB_USER, DB_PASSWORD secrets."
+              echo "       Ensure RDS security group allows inbound from this EC2 instance."
+              exit 1
+            fi
+
+      # STEP 4: Health check — confirm app is alive after deploy
       - name: Health check
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -163,4 +207,4 @@ jobs:
             echo "PASS — App is live and responding on port ${{ secrets.APP_PORT }}"
 
       - name: Notify success
-        run: echo "Pipeline complete — app is live on EC2!"
+        run: echo "Pipeline complete — app deployed and DB schema is up to date!"
