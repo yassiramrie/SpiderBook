@@ -1,5 +1,5 @@
 /**
- * server.js — Vespa Catalog API
+ * server.js — Vespabrok Catalog API
  * ─────────────────────────────────────────────────────────────────────────────
  * Endpoints:
  *   POST /register  → Buat akun baru
