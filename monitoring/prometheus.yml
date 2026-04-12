@@ -1,0 +1,38 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# prometheus.yml — Konfigurasi Prometheus v3.11.1
+# ─────────────────────────────────────────────────────────────────────────────
+# Cara deploy ke server:
+#   sudo cp monitoring/prometheus.yml /etc/prometheus/prometheus.yml
+#   sudo systemctl reload prometheus
+# ─────────────────────────────────────────────────────────────────────────────
+
+global:
+  # Seberapa sering Prometheus menarik (scrape) data dari setiap target
+  scrape_interval: 15s
+
+  # Seberapa sering evaluasi alerting rules dijalankan
+  evaluation_interval: 15s
+
+  # Label global yang otomatis ditambahkan ke semua data dari server ini
+  external_labels:
+    monitor: 'vespa-catalog'
+    environment: 'production'
+
+# ── SCRAPE CONFIGS ────────────────────────────────────────────────────────────
+# Daftar target yang akan di-scrape oleh Prometheus.
+# Prometheus akan mengambil data dari setiap target setiap scrape_interval.
+scrape_configs:
+
+  # 1. Prometheus memantau dirinya sendiri
+  #    URL: http://127.0.0.1:9090/metrics
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['127.0.0.1:9090']
+
+  # 2. Node Exporter — metrics OS server: CPU, RAM, disk, network, processes
+  #    URL: http://127.0.0.1:9100/metrics
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['127.0.0.1:9100']
+        labels:
+          instance: 'vespa-server'

@@ -4,15 +4,16 @@
 # Trigger: every push to 'main' branch
 #
 # Required GitHub Secrets:
-#   EC2_HOST     — Public IP or domain of your EC2 instance
-#   EC2_USER     — SSH username (e.g., ubuntu)
-#   EC2_SSH_KEY  — Full content of your .pem private key
-#   APP_PORT     — Port the app runs on (e.g., 3000)
-#   DB_HOST      — RDS endpoint
-#   DB_PORT      — e.g., 5432
-#   DB_NAME      — e.g., vespa_catalog
-#   DB_USER      — e.g., postgres
-#   DB_PASSWORD  — RDS master password
+#   EC2_HOST              — Public IP or domain of your EC2 instance
+#   EC2_USER              — SSH username (e.g., ubuntu)
+#   EC2_SSH_KEY           — Full content of your .pem private key
+#   APP_PORT              — Port the app runs on (e.g., 3000)
+#   DB_HOST               — RDS endpoint
+#   DB_PORT               — e.g., 5432
+#   DB_NAME               — e.g., vespa_catalog
+#   DB_USER               — e.g., postgres
+#   DB_PASSWORD           — RDS master password
+#   GRAFANA_ADMIN_PASSWORD — Admin password for Grafana UI (port 3001)
 # ─────────────────────────────────────────────────────────────────────────────
 
 name: Test & Deploy — Vespa Catalog
@@ -255,3 +256,250 @@ jobs:
 
       - name: Notify success
         run: echo "Pipeline complete — app deployed and DB schema is up to date!"
+
+  # ── JOB 3: SETUP MONITORING ────────────────────────────────────────────────
+  # Installs Prometheus, Node Exporter, and Grafana on the EC2 server.
+  #
+  # IDEMPOTENT: safe to run on every push.
+  #   - Binaries are only downloaded if not already installed.
+  #   - Config files are always overwritten from the repo (picks up changes).
+  #   - Services are always restarted to apply the latest config.
+  #
+  # Required secret: GRAFANA_ADMIN_PASSWORD
+  # ───────────────────────────────────────────────────────────────────────────
+  setup-monitoring:
+    name: Setup Monitoring (Prometheus + Node Exporter + Grafana)
+    runs-on: ubuntu-latest
+    needs: deploy
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Copy monitoring/ directory from repo to EC2
+      - name: Copy monitoring configs to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          source:   "monitoring/"
+          target:   "~/vespa-catalog"
+
+      # Install all monitoring binaries & configure them (idempotent)
+      - name: Install & configure monitoring stack
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          GRAFANA_PASS: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          envs:     GRAFANA_PASS
+          script: |
+            set -e
+
+            PROM_VERSION="3.11.1"
+            NE_VERSION="1.11.1"
+            ARCH="linux-amd64"
+
+            # ── STEP 1: PROMETHEUS ────────────────────────────────────────────
+            if ! command -v prometheus &> /dev/null; then
+              echo "=== Installing Prometheus v${PROM_VERSION} ==="
+
+              # Create dedicated system user (no login shell, no home dir)
+              id -u prometheus &>/dev/null || \
+                sudo useradd --system --no-create-home --shell /bin/false prometheus
+
+              # Create required directories
+              sudo mkdir -p /etc/prometheus /var/lib/prometheus/data
+              sudo chown -R prometheus:prometheus /etc/prometheus /var/lib/prometheus
+
+              # Download & extract binary
+              cd /tmp
+              wget -q "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.${ARCH}.tar.gz"
+              tar -xzf "prometheus-${PROM_VERSION}.${ARCH}.tar.gz"
+
+              # Install binaries
+              sudo mv "prometheus-${PROM_VERSION}.${ARCH}/prometheus" /usr/local/bin/
+              sudo mv "prometheus-${PROM_VERSION}.${ARCH}/promtool"   /usr/local/bin/
+              sudo chown prometheus:prometheus /usr/local/bin/prometheus /usr/local/bin/promtool
+
+              # Cleanup temp files
+              rm -rf "/tmp/prometheus-${PROM_VERSION}.${ARCH}"*
+              echo "INSTALLED: $(prometheus --version 2>&1 | head -1)"
+            else
+              echo "SKIP: Prometheus already installed — $(prometheus --version 2>&1 | head -1)"
+            fi
+
+            # ── STEP 2: NODE EXPORTER ─────────────────────────────────────────
+            if ! command -v node_exporter &> /dev/null; then
+              echo "=== Installing Node Exporter v${NE_VERSION} ==="
+
+              id -u node_exporter &>/dev/null || \
+                sudo useradd --system --no-create-home --shell /bin/false node_exporter
+
+              cd /tmp
+              wget -q "https://github.com/prometheus/node_exporter/releases/download/v${NE_VERSION}/node_exporter-${NE_VERSION}.${ARCH}.tar.gz"
+              tar -xzf "node_exporter-${NE_VERSION}.${ARCH}.tar.gz"
+
+              sudo mv "node_exporter-${NE_VERSION}.${ARCH}/node_exporter" /usr/local/bin/
+              sudo chown node_exporter:node_exporter /usr/local/bin/node_exporter
+
+              rm -rf "/tmp/node_exporter-${NE_VERSION}.${ARCH}"*
+              echo "INSTALLED: $(node_exporter --version 2>&1 | head -1)"
+            else
+              echo "SKIP: Node Exporter already installed — $(node_exporter --version 2>&1 | head -1)"
+            fi
+
+            # ── STEP 3: GRAFANA (via APT — always gets latest stable) ─────────
+            if ! command -v grafana-server &> /dev/null; then
+              echo "=== Installing Grafana via APT ==="
+
+              sudo apt-get install -y apt-transport-https software-properties-common wget
+              sudo mkdir -p /etc/apt/keyrings
+
+              wget -q -O - https://apt.grafana.com/gpg.key | \
+                gpg --dearmor | \
+                sudo tee /etc/apt/keyrings/grafana.gpg > /dev/null
+
+              echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" | \
+                sudo tee /etc/apt/sources.list.d/grafana.list
+
+              sudo apt-get update -y
+              sudo apt-get install -y grafana
+              echo "INSTALLED: $(grafana-server -v)"
+            else
+              echo "SKIP: Grafana already installed — $(grafana-server -v)"
+            fi
+
+            # ── STEP 4: DEPLOY CONFIG FILES (always overwrite from repo) ──────
+            echo "=== Deploying config files from repo ==="
+
+            # Prometheus config
+            sudo cp ~/vespa-catalog/monitoring/prometheus.yml /etc/prometheus/prometheus.yml
+            sudo chown prometheus:prometheus /etc/prometheus/prometheus.yml
+
+            # Validate config before restarting (catches YAML errors early)
+            promtool check config /etc/prometheus/prometheus.yml
+            echo "PASS: prometheus.yml is valid"
+
+            # Grafana provisioning (datasource + dashboard auto-loader)
+            sudo mkdir -p /etc/grafana/provisioning/datasources \
+                          /etc/grafana/provisioning/dashboards
+
+            sudo cp ~/vespa-catalog/monitoring/grafana/provisioning/datasources/datasources.yml \
+                     /etc/grafana/provisioning/datasources/
+            sudo cp ~/vespa-catalog/monitoring/grafana/provisioning/dashboards/dashboards.yml \
+                     /etc/grafana/provisioning/dashboards/
+
+            echo "Config files deployed."
+
+            # ── STEP 5: CONFIGURE GRAFANA ─────────────────────────────────────
+            echo "=== Configuring Grafana ==="
+
+            # Non-secret settings via systemd override (port 3001, disable telemetry)
+            sudo mkdir -p /etc/systemd/system/grafana-server.service.d
+            sudo tee /etc/systemd/system/grafana-server.service.d/override.conf > /dev/null << 'GRAFEOF'
+            [Service]
+            Environment="GF_SERVER_HTTP_PORT=3001"
+            Environment="GF_SECURITY_ADMIN_USER=admin"
+            Environment="GF_ANALYTICS_REPORTING_ENABLED=false"
+            EnvironmentFile=/etc/grafana/grafana-secrets.env
+            GRAFEOF
+
+            # Secret password — printf '%s' safely passes the value without
+            # shell re-interpreting any special characters inside it
+            printf 'GF_SECURITY_ADMIN_PASSWORD=%s\n' "${GRAFANA_PASS}" | \
+              sudo tee /etc/grafana/grafana-secrets.env > /dev/null
+            sudo chmod 600 /etc/grafana/grafana-secrets.env
+            echo "Grafana secret file written (permissions: 600)"
+            echo "Grafana configured on port 3001."
+
+            # ── STEP 6: SYSTEMD SERVICES ──────────────────────────────────────
+            echo "=== Setting up systemd services ==="
+
+            sudo cp ~/vespa-catalog/monitoring/systemd/prometheus.service    /etc/systemd/system/
+            sudo cp ~/vespa-catalog/monitoring/systemd/node_exporter.service /etc/systemd/system/
+
+            sudo systemctl daemon-reload
+
+            # Enable all services (auto-start on reboot)
+            sudo systemctl enable prometheus node_exporter grafana-server
+
+            # Restart all services (picks up latest config even if already running)
+            sudo systemctl restart prometheus
+            sudo systemctl restart node_exporter
+            sudo systemctl restart grafana-server
+
+            echo "--- Waiting 10s for services to initialize ---"
+            sleep 10
+
+            echo "Monitoring stack deployed at $(date '+%Y-%m-%d %H:%M:%S UTC')"
+
+      # Verify all three services are healthy after install
+      - name: Verify monitoring health
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            echo "=== POST-DEPLOY: Monitoring health checks ==="
+            FAIL=0
+
+            # 1. Prometheus internal health endpoint
+            PROM=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9090/-/healthy)
+            if [ "$PROM" = "200" ]; then
+              echo "PASS — Prometheus healthy (127.0.0.1:9090)"
+            else
+              echo "FAIL — Prometheus not responding (HTTP ${PROM})"
+              sudo journalctl -u prometheus -n 30 --no-pager
+              FAIL=1
+            fi
+
+            # 2. Node Exporter metrics endpoint
+            NE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9100/metrics)
+            if [ "$NE" = "200" ]; then
+              echo "PASS — Node Exporter healthy (127.0.0.1:9100)"
+            else
+              echo "FAIL — Node Exporter not responding (HTTP ${NE})"
+              sudo journalctl -u node_exporter -n 30 --no-pager
+              FAIL=1
+            fi
+
+            # 3. Grafana API health endpoint
+            GRAFANA=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3001/api/health)
+            if [ "$GRAFANA" = "200" ]; then
+              echo "PASS — Grafana healthy (0.0.0.0:3001)"
+            else
+              echo "FAIL — Grafana not responding (HTTP ${GRAFANA})"
+              sudo journalctl -u grafana-server -n 30 --no-pager
+              FAIL=1
+            fi
+
+            # 4. Prometheus scrape targets — node_exporter must be "up"
+            echo "--- Checking Prometheus scrape targets ---"
+            TARGETS=$(curl -s http://127.0.0.1:9090/api/v1/targets)
+            DOWN_COUNT=$(echo "${TARGETS}" | grep -o '"health":"down"' | wc -l)
+            UP_COUNT=$(echo "${TARGETS}"   | grep -o '"health":"up"'   | wc -l)
+            if [ "${DOWN_COUNT}" -gt 0 ]; then
+              echo "FAIL — ${DOWN_COUNT} Prometheus target(s) are DOWN"
+              FAIL=1
+            elif [ "${UP_COUNT}" -gt 0 ]; then
+              echo "PASS — All ${UP_COUNT} Prometheus target(s) are UP"
+            else
+              echo "WARN — No active targets found yet (Prometheus still initializing)"
+            fi
+
+            if [ "$FAIL" -ne 0 ]; then
+              echo ""
+              echo "MONITORING HEALTH CHECK FAILED — see logs above"
+              exit 1
+            fi
+
+            PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || echo "YOUR_EC2_IP")
+            echo ""
+            echo "ALL MONITORING CHECKS PASSED"
+            echo "Grafana URL : http://${PUBLIC_IP}:3001"
+            echo "Next step   : Import Node Exporter dashboard (ID: 1860)"
