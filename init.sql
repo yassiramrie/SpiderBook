@@ -1,24 +1,16 @@
 -- ─────────────────────────────────────────────────────────────────────────────
--- init.sql — Inisialisasi Database Vespa Catalog
+-- init.sql — Inisialisasi Tabel Vespa Catalog
 -- ─────────────────────────────────────────────────────────────────────────────
--- Cara pakai:
---   psql -h <RDS_ENDPOINT> -U postgres -d postgres -f init.sql
+--
+-- Mode Docker:
+--   File ini di-mount ke /docker-entrypoint-initdb.d/init.sql
+--   PostgreSQL container otomatis menjalankan file ini saat database pertama
+--   kali dibuat (hanya sekali). Database 'vespa_catalog' sudah dibuat otomatis
+--   oleh POSTGRES_DB di docker-compose.yml, jadi kita hanya perlu buat tabel.
+--
+-- Mode Manual (psql):
+--   psql -h <HOST> -U postgres -d vespa_catalog -f init.sql
 -- ─────────────────────────────────────────────────────────────────────────────
-
--- ── CREATE DATABASE ───────────────────────────────────────────────────────────
--- Connect to the default 'postgres' DB first, then create vespa_catalog.
--- SELECT ... \gexec is the PostgreSQL way to do CREATE DATABASE IF NOT EXISTS
--- (CREATE DATABASE cannot run inside a transaction block).
-SELECT 'CREATE DATABASE vespa_catalog'
-WHERE NOT EXISTS (
-  SELECT FROM pg_database WHERE datname = 'vespa_catalog'
-)\gexec
-
--- Switch into the newly created (or existing) database
-\c vespa_catalog
-
--- Aktifkan ekstensi pgcrypto (opsional, untuk gen_random_uuid jika dibutuhkan)
--- CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ── TABEL USERS ───────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
@@ -29,23 +21,17 @@ CREATE TABLE IF NOT EXISTS users (
   created_at    TIMESTAMP     NOT NULL DEFAULT NOW()
 );
 
--- Komentar kolom untuk dokumentasi
-COMMENT ON COLUMN users.password_hash IS 'bcrypt hash. JANGAN simpan plain text password di sini.';
-COMMENT ON COLUMN users.email IS 'Email unik per user, digunakan sebagai username login.';
-
 -- Index pada email mempercepat query WHERE email = $1 saat login
 CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Catatan DevSecOps:
 --
---   1. password_hash — Kolom ini berisi output bcrypt, bukan password asli.
---      Jika database bocor (data breach), attacker tetap tidak bisa login
---      karena mereka butuh waktu jutaan tahun untuk crack bcrypt (cost 10).
+--   1. password_hash — bcrypt output, bukan password asli. Jika DB bocor,
+--      attacker butuh jutaan tahun untuk crack bcrypt (cost 10).
 --
---   2. UNIQUE constraint pada email — Ini enforce di level database,
---      lapisan pertahanan kedua setelah validasi di aplikasi.
+--   2. UNIQUE constraint pada email — enforce di level DB, lapisan kedua
+--      setelah validasi di aplikasi.
 --
---   3. TIMESTAMP DEFAULT NOW() — Memudahkan audit kapan akun dibuat.
---      Sangat berguna untuk investigasi insiden keamanan.
+--   3. IF NOT EXISTS — aman dijalankan berkali-kali, tidak akan error.
 -- ─────────────────────────────────────────────────────────────────────────────

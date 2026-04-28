@@ -552,7 +552,9 @@
   <!-- ══ JAVASCRIPT ═══════════════════════════ -->
   <script>
     // ── Config ────────────────────────────────
-    const API_URL = 'http://43.218.128.84';
+    // Gunakan string kosong (relative path) agar API call melewati proxy yang sama
+    // (Nginx di Docker / production). Dengan ini frontend dan backend satu origin.
+    const API_URL = '';
 
     // ── Page navigation ───────────────────────
     function showPage(id) {

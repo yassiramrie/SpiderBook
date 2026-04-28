@@ -1,240 +1,119 @@
 # .github/workflows/deploy.yml
 # ─────────────────────────────────────────────────────────────────────────────
-# CI/CD Pipeline: Test → Deploy to EC2 Ubuntu 22.04
-# Trigger: every push to 'main' branch
+# CI/CD Pipeline — Vespa Catalog
+# Trigger: setiap push ke branch 'main'
 #
-# Required GitHub Secrets:
-#   EC2_HOST              — Public IP or domain of your EC2 instance
-#   EC2_USER              — SSH username (e.g., ubuntu)
-#   EC2_SSH_KEY           — Full content of your .pem private key
-#   APP_PORT              — Port the app runs on (e.g., 3000)
-#   DB_HOST               — RDS endpoint
-#   DB_PORT               — e.g., 5432
-#   DB_NAME               — e.g., vespa_catalog
-#   DB_USER               — e.g., postgres
-#   DB_PASSWORD           — RDS master password
-#   GRAFANA_ADMIN_PASSWORD — Admin password for Grafana UI (port 3001)
+# Alur:
+#   test → deploy
+#
+# GitHub Secrets yang harus diset di repo Settings → Secrets:
+#   EC2_HOST               → IP publik atau domain EC2
+#   EC2_USER               → SSH username (biasanya: ubuntu)
+#   EC2_SSH_KEY            → Isi file .pem (private key)
+#   DB_PASSWORD            → Password PostgreSQL container
+#   GRAFANA_ADMIN_PASSWORD → Password login Grafana (port 3001)
 # ─────────────────────────────────────────────────────────────────────────────
 
-name: Test & Deploy — Vespa Catalog
+name: Deploy — Vespa Catalog
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
 
-  # ── JOB 1: TEST ────────────────────────────────────────────────────────────
+  # ════════════════════════════════════════════════════════════════════════════
+  # JOB 1: TEST
+  # Jalan di GitHub runner (cloud) — tidak butuh server kita.
+  # Kalau ada step yang gagal, pipeline berhenti dan job 'deploy' tidak jalan.
+  # ════════════════════════════════════════════════════════════════════════════
   test:
     name: Run Tests
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '20'
 
       - name: Install dependencies
         run: npm install
 
-      # TEST 1: Syntax check — catches JS parse errors before they reach the server
+      # Cek syntax JS — kalau ada typo/bracket kurang, langsung gagal di sini
       - name: Syntax check (server.js)
-        run: |
-          echo "=== TEST 1: Checking server.js syntax ==="
-          if node --check server.js; then
-            echo "PASS — server.js has no syntax errors"
-          else
-            echo ""
-            echo "FAIL — server.js has a syntax error."
-            echo "FIX  — Run 'node --check server.js' locally to see the exact line."
-            echo "       Look for: missing brackets {}, parentheses (), or commas."
-            exit 1
-          fi
+        run: node --check server.js
 
-      # TEST 2: Verify package.json is valid JSON
+      # Validasi package.json adalah JSON yang valid
       - name: Validate package.json
-        run: |
-          echo "=== TEST 2: Validating package.json ==="
-          if node -e "require('./package.json'); console.log('PASS — package.json is valid JSON')"; then
-            :
-          else
-            echo ""
-            echo "FAIL — package.json is not valid JSON."
-            echo "FIX  — Run 'node -e \"require('./package.json')\"' locally to find the bad line."
-            echo "       Common causes: trailing commas, missing quotes, or mismatched braces."
-            exit 1
-          fi
+        run: node -e "require('./package.json')"
 
-      # TEST 3: Security audit — block on HIGH or CRITICAL CVEs
-      - name: npm security audit
-        run: |
-          echo "=== TEST 3: Running npm security audit ==="
-          if npm audit --audit-level=high; then
-            echo "PASS — No HIGH or CRITICAL vulnerabilities found"
-          else
-            echo ""
-            echo "FAIL — HIGH or CRITICAL vulnerabilities detected in your dependencies."
-            echo "FIX  — Run 'npm audit' locally to see the full report."
-            echo "       Then run 'npm audit fix' to auto-fix where possible."
-            echo "       For manual fixes, update the affected package in package.json."
-            exit 1
-          fi
+      # Scan dependency untuk vulnerability HIGH/CRITICAL
+      - name: Security audit
+        run: npm audit --audit-level=high
 
-  # ── JOB 2: DEPLOY ──────────────────────────────────────────────────────────
+  # ════════════════════════════════════════════════════════════════════════════
+  # JOB 2: DEPLOY
+  # Jalan setelah job 'test' berhasil (needs: test).
+  # Kirim file ke EC2, lalu jalankan semua container via Docker Compose.
+  # ════════════════════════════════════════════════════════════════════════════
   deploy:
-    name: Deploy to EC2
+    name: Deploy to EC2 (Docker Compose)
     runs-on: ubuntu-latest
-    needs: test
+    needs: test   # ← Tunggu job 'test' selesai dulu
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      # STEP 1: Copy source files + init.sql to EC2
+      # ── STEP 1: Kirim semua file ke EC2 via SCP ──────────────────────────────
+      # appleboy/scp-action = seperti perintah 'scp' tapi dalam bentuk action.
+      # Semua file ini dibutuhkan Docker untuk build & run container.
       - name: Copy files to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
           host:     ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
-          source:   "server.js,package.json,init.sql,index.html"
+          source:   "server.js,package.json,package-lock.json,init.sql,index.html,Dockerfile,.dockerignore,docker-compose.yml,nginx,monitoring"
           target:   "~/vespa-catalog"
 
-      # STEP 2: Install Node.js + PM2, write .env, install deps, restart app
-      - name: Install & restart via SSH
+      # ── STEP 2: SSH ke EC2 → Install Docker → Deploy ─────────────────────────
+      # 'env' + 'envs' = cara aman untuk kirim secret ke dalam shell script SSH.
+      # Secret TIDAK boleh ditulis langsung di 'script' karena akan ter-log.
+      - name: Deploy via Docker Compose
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          GF_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
         with:
           host:     ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
+          envs:     DB_PASSWORD,GF_PASSWORD   # ← kirim env vars di atas ke dalam shell
           script: |
-            set -e
-
-            # --- Install Node.js if not present ---
-            if ! command -v node &> /dev/null; then
-              echo "Node.js not found, installing..."
-              curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-              sudo apt-get install -y nodejs
-            else
-              echo "Node.js already installed: $(node -v)"
+            # Install Docker jika belum ada di EC2
+            if ! command -v docker &>/dev/null; then
+              curl -fsSL https://get.docker.com | sudo sh
             fi
-
-            # --- Install PM2 globally if not present ---
-            if ! command -v pm2 &> /dev/null; then
-              echo "PM2 not found, installing..."
-              sudo npm install -g pm2
-            else
-              echo "PM2 already installed: $(pm2 -v)"
-            fi
-
-            # --- Install Nginx if not present ---
-            if ! command -v nginx &> /dev/null; then
-              echo "Nginx not found, installing..."
-              sudo apt-get update -y
-              sudo apt-get install -y nginx
-              sudo systemctl enable nginx
-            else
-              echo "Nginx already installed: $(nginx -v 2>&1)"
-            fi
-
-            # --- Copy index.html to Nginx static directory ---
-            sudo mkdir -p /var/www/vespa-catalog
-            sudo cp ~/vespa-catalog/index.html /var/www/vespa-catalog/index.html
-
-            # --- Configure Nginx: serve index.html + proxy API to Node.js ---
-            sudo tee /etc/nginx/sites-available/vespa-catalog > /dev/null << 'NGINXEOF'
-            server {
-                listen 80;
-                server_name _;
-
-                root /var/www/vespa-catalog;
-                index index.html;
-
-                # Serve index.html for GET /
-                location = / {
-                    try_files /index.html =404;
-                }
-
-                # Proxy API routes to Node.js
-                location ~ ^/(health|register|login) {
-                    proxy_pass http://localhost:${{ secrets.APP_PORT }};
-                    proxy_http_version 1.1;
-                    proxy_set_header Host $host;
-                    proxy_set_header X-Real-IP $remote_addr;
-                }
-            }
-            NGINXEOF
-
-            # Enable the site and disable the default
-            sudo ln -sf /etc/nginx/sites-available/vespa-catalog /etc/nginx/sites-enabled/vespa-catalog
-            sudo rm -f /etc/nginx/sites-enabled/default
-
-            # Test config and reload
-            sudo nginx -t
-            sudo systemctl restart nginx
-            echo "Nginx configured and running."
-
-            # --- Write .env from CI secrets (never committed to git) ---
-            cat > ~/vespa-catalog/.env << EOF
-            NODE_ENV=production
-            PORT=${{ secrets.APP_PORT }}
-            DB_HOST=${{ secrets.DB_HOST }}
-            DB_PORT=${{ secrets.DB_PORT }}
-            DB_NAME=${{ secrets.DB_NAME }}
-            DB_USER=${{ secrets.DB_USER }}
-            DB_PASSWORD=${{ secrets.DB_PASSWORD }}
-            EOF
 
             cd ~/vespa-catalog
 
-            echo "--- Installing production dependencies ---"
-            npm install --omit=dev
+            # Buat file .env dari secrets CI — TIDAK pernah di-commit ke git!
+            # docker-compose.yml membaca ${DB_PASSWORD} dan ${GF_SECURITY_ADMIN_PASSWORD} dari file ini.
+            printf "DB_PASSWORD=%s\nGF_SECURITY_ADMIN_PASSWORD=%s\n" \
+              "${DB_PASSWORD}" "${GF_PASSWORD}" > .env
+            chmod 600 .env
 
-            echo "--- Restarting app with PM2 ---"
-            pm2 reload vespa-api --update-env 2>/dev/null || pm2 start server.js --name vespa-api
-            pm2 save
-            echo "Deploy done at $(date '+%Y-%m-%d %H:%M:%S UTC')"
+            # Jalankan semua 6 container (build app image dulu, pull sisanya)
+            sudo docker compose up -d --build
 
-      # STEP 3: Run init.sql from EC2 against RDS
-      # EC2 is in the same VPC as RDS — no extra firewall rules needed
-      - name: Run init.sql on RDS via EC2
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host:     ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key:      ${{ secrets.EC2_SSH_KEY }}
-          script: |
-            echo "=== DB: Running init.sql on RDS ==="
+            # Tampilkan status semua container
+            sudo docker compose ps
 
-            # Install psql client if not present
-            if ! command -v psql &> /dev/null; then
-              echo "psql not found, installing..."
-              sudo apt-get install -y postgresql-client
-            fi
-
-            PGPASSWORD=${{ secrets.DB_PASSWORD }} psql \
-              -h ${{ secrets.DB_HOST }} \
-              -p ${{ secrets.DB_PORT }} \
-              -U ${{ secrets.DB_USER }} \
-              -d postgres \
-              -f ~/vespa-catalog/init.sql
-
-            if [ $? -eq 0 ]; then
-              echo "PASS — init.sql executed successfully."
-            else
-              echo ""
-              echo "FAIL — Could not run init.sql on RDS."
-              echo "FIX  — Check DB_HOST, DB_USER, DB_PASSWORD secrets."
-              echo "       Ensure RDS security group allows inbound from this EC2 instance."
-              exit 1
-            fi
-
-      # STEP 4: Health check — confirm app is alive after deploy
+      # ── STEP 3: Health check ─────────────────────────────────────────────────
+      # Pastikan app merespons setelah deploy. Kalau gagal, pipeline merah
+      # dan kita bisa lihat log container untuk debug.
       - name: Health check
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -242,264 +121,13 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
           script: |
-            echo "=== POST-DEPLOY: Health check ==="
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:${{ secrets.APP_PORT }}/health)
-            echo "Response status: $STATUS"
-            if [ "$STATUS" != "200" ]; then
-              echo ""
-              echo "FAIL — App did not respond with 200 (got: $STATUS)."
-              echo "FIX  — Check the app logs with: pm2 logs vespa-api --lines 50"
-              echo "       Common causes: .env missing on EC2, DB unreachable, wrong APP_PORT secret."
+            sleep 5   # beri waktu container untuk fully start
+
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/health)
+            if [ "$STATUS" = "200" ]; then
+              echo "PASS — App is live at port 8080!"
+            else
+              echo "FAIL — App not responding (HTTP $STATUS)"
+              cd ~/vespa-catalog && sudo docker compose logs --tail=30 app
               exit 1
             fi
-            echo "PASS — App is live and responding on port ${{ secrets.APP_PORT }}"
-
-      - name: Notify success
-        run: echo "Pipeline complete — app deployed and DB schema is up to date!"
-
-  # ── JOB 3: SETUP MONITORING ────────────────────────────────────────────────
-  # Installs Prometheus, Node Exporter, and Grafana on the EC2 server.
-  #
-  # IDEMPOTENT: safe to run on every push.
-  #   - Binaries are only downloaded if not already installed.
-  #   - Config files are always overwritten from the repo (picks up changes).
-  #   - Services are always restarted to apply the latest config.
-  #
-  # Required secret: GRAFANA_ADMIN_PASSWORD
-  # ───────────────────────────────────────────────────────────────────────────
-  setup-monitoring:
-    name: Setup Monitoring (Prometheus + Node Exporter + Grafana)
-    runs-on: ubuntu-latest
-    needs: deploy
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      # Copy monitoring/ directory from repo to EC2
-      - name: Copy monitoring configs to EC2
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host:     ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key:      ${{ secrets.EC2_SSH_KEY }}
-          source:   "monitoring/"
-          target:   "~/vespa-catalog"
-
-      # Install all monitoring binaries & configure them (idempotent)
-      - name: Install & configure monitoring stack
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          GRAFANA_PASS: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
-        with:
-          host:     ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key:      ${{ secrets.EC2_SSH_KEY }}
-          envs:     GRAFANA_PASS
-          script: |
-            set -e
-
-            PROM_VERSION="3.11.1"
-            NE_VERSION="1.11.1"
-            ARCH="linux-amd64"
-
-            # ── STEP 1: PROMETHEUS ────────────────────────────────────────────
-            if ! command -v prometheus &> /dev/null; then
-              echo "=== Installing Prometheus v${PROM_VERSION} ==="
-
-              # Create dedicated system user (no login shell, no home dir)
-              id -u prometheus &>/dev/null || \
-                sudo useradd --system --no-create-home --shell /bin/false prometheus
-
-              # Create required directories
-              sudo mkdir -p /etc/prometheus /var/lib/prometheus/data
-              sudo chown -R prometheus:prometheus /etc/prometheus /var/lib/prometheus
-
-              # Download & extract binary
-              cd /tmp
-              wget -q "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.${ARCH}.tar.gz"
-              tar -xzf "prometheus-${PROM_VERSION}.${ARCH}.tar.gz"
-
-              # Install binaries
-              sudo mv "prometheus-${PROM_VERSION}.${ARCH}/prometheus" /usr/local/bin/
-              sudo mv "prometheus-${PROM_VERSION}.${ARCH}/promtool"   /usr/local/bin/
-              sudo chown prometheus:prometheus /usr/local/bin/prometheus /usr/local/bin/promtool
-
-              # Cleanup temp files
-              rm -rf "/tmp/prometheus-${PROM_VERSION}.${ARCH}"*
-              echo "INSTALLED: $(prometheus --version 2>&1 | head -1)"
-            else
-              echo "SKIP: Prometheus already installed — $(prometheus --version 2>&1 | head -1)"
-            fi
-
-            # ── STEP 2: NODE EXPORTER ─────────────────────────────────────────
-            if ! command -v node_exporter &> /dev/null; then
-              echo "=== Installing Node Exporter v${NE_VERSION} ==="
-
-              id -u node_exporter &>/dev/null || \
-                sudo useradd --system --no-create-home --shell /bin/false node_exporter
-
-              cd /tmp
-              wget -q "https://github.com/prometheus/node_exporter/releases/download/v${NE_VERSION}/node_exporter-${NE_VERSION}.${ARCH}.tar.gz"
-              tar -xzf "node_exporter-${NE_VERSION}.${ARCH}.tar.gz"
-
-              sudo mv "node_exporter-${NE_VERSION}.${ARCH}/node_exporter" /usr/local/bin/
-              sudo chown node_exporter:node_exporter /usr/local/bin/node_exporter
-
-              rm -rf "/tmp/node_exporter-${NE_VERSION}.${ARCH}"*
-              echo "INSTALLED: $(node_exporter --version 2>&1 | head -1)"
-            else
-              echo "SKIP: Node Exporter already installed — $(node_exporter --version 2>&1 | head -1)"
-            fi
-
-            # ── STEP 3: GRAFANA (via APT — always gets latest stable) ─────────
-            if ! command -v grafana-server &> /dev/null; then
-              echo "=== Installing Grafana via APT ==="
-
-              sudo apt-get install -y apt-transport-https software-properties-common wget
-              sudo mkdir -p /etc/apt/keyrings
-
-              wget -q -O - https://apt.grafana.com/gpg.key | \
-                gpg --dearmor | \
-                sudo tee /etc/apt/keyrings/grafana.gpg > /dev/null
-
-              echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" | \
-                sudo tee /etc/apt/sources.list.d/grafana.list
-
-              sudo apt-get update -y
-              sudo apt-get install -y grafana
-              echo "INSTALLED: $(grafana-server -v)"
-            else
-              echo "SKIP: Grafana already installed — $(grafana-server -v)"
-            fi
-
-            # ── STEP 4: DEPLOY CONFIG FILES (always overwrite from repo) ──────
-            echo "=== Deploying config files from repo ==="
-
-            # Prometheus config
-            sudo cp ~/vespa-catalog/monitoring/prometheus.yml /etc/prometheus/prometheus.yml
-            sudo chown prometheus:prometheus /etc/prometheus/prometheus.yml
-
-            # Validate config before restarting (catches YAML errors early)
-            promtool check config /etc/prometheus/prometheus.yml
-            echo "PASS: prometheus.yml is valid"
-
-            # Grafana provisioning (datasource + dashboard auto-loader)
-            sudo mkdir -p /etc/grafana/provisioning/datasources \
-                          /etc/grafana/provisioning/dashboards
-
-            sudo cp ~/vespa-catalog/monitoring/grafana/provisioning/datasources/datasources.yml \
-                     /etc/grafana/provisioning/datasources/
-            sudo cp ~/vespa-catalog/monitoring/grafana/provisioning/dashboards/dashboards.yml \
-                     /etc/grafana/provisioning/dashboards/
-
-            echo "Config files deployed."
-
-            # ── STEP 5: CONFIGURE GRAFANA ─────────────────────────────────────
-            echo "=== Configuring Grafana ==="
-
-            # Non-secret settings via systemd override (port 3001, disable telemetry)
-            sudo mkdir -p /etc/systemd/system/grafana-server.service.d
-            sudo tee /etc/systemd/system/grafana-server.service.d/override.conf > /dev/null << 'GRAFEOF'
-            [Service]
-            Environment="GF_SERVER_HTTP_PORT=3001"
-            Environment="GF_SECURITY_ADMIN_USER=admin"
-            Environment="GF_ANALYTICS_REPORTING_ENABLED=false"
-            EnvironmentFile=/etc/grafana/grafana-secrets.env
-            GRAFEOF
-
-            # Secret password — printf '%s' safely passes the value without
-            # shell re-interpreting any special characters inside it
-            printf 'GF_SECURITY_ADMIN_PASSWORD=%s\n' "${GRAFANA_PASS}" | \
-              sudo tee /etc/grafana/grafana-secrets.env > /dev/null
-            sudo chmod 600 /etc/grafana/grafana-secrets.env
-            echo "Grafana secret file written (permissions: 600)"
-            echo "Grafana configured on port 3001."
-
-            # ── STEP 6: SYSTEMD SERVICES ──────────────────────────────────────
-            echo "=== Setting up systemd services ==="
-
-            sudo cp ~/vespa-catalog/monitoring/systemd/prometheus.service    /etc/systemd/system/
-            sudo cp ~/vespa-catalog/monitoring/systemd/node_exporter.service /etc/systemd/system/
-
-            sudo systemctl daemon-reload
-
-            # Enable all services (auto-start on reboot)
-            sudo systemctl enable prometheus node_exporter grafana-server
-
-            # Restart all services (picks up latest config even if already running)
-            sudo systemctl restart prometheus
-            sudo systemctl restart node_exporter
-            sudo systemctl restart grafana-server
-
-            echo "--- Waiting 10s for services to initialize ---"
-            sleep 10
-
-            echo "Monitoring stack deployed at $(date '+%Y-%m-%d %H:%M:%S UTC')"
-
-      # Verify all three services are healthy after install
-      - name: Verify monitoring health
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host:     ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key:      ${{ secrets.EC2_SSH_KEY }}
-          script: |
-            echo "=== POST-DEPLOY: Monitoring health checks ==="
-            FAIL=0
-
-            # 1. Prometheus internal health endpoint
-            PROM=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9090/-/healthy)
-            if [ "$PROM" = "200" ]; then
-              echo "PASS — Prometheus healthy (127.0.0.1:9090)"
-            else
-              echo "FAIL — Prometheus not responding (HTTP ${PROM})"
-              sudo journalctl -u prometheus -n 30 --no-pager
-              FAIL=1
-            fi
-
-            # 2. Node Exporter metrics endpoint
-            NE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9100/metrics)
-            if [ "$NE" = "200" ]; then
-              echo "PASS — Node Exporter healthy (127.0.0.1:9100)"
-            else
-              echo "FAIL — Node Exporter not responding (HTTP ${NE})"
-              sudo journalctl -u node_exporter -n 30 --no-pager
-              FAIL=1
-            fi
-
-            # 3. Grafana API health endpoint
-            GRAFANA=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3001/api/health)
-            if [ "$GRAFANA" = "200" ]; then
-              echo "PASS — Grafana healthy (0.0.0.0:3001)"
-            else
-              echo "FAIL — Grafana not responding (HTTP ${GRAFANA})"
-              sudo journalctl -u grafana-server -n 30 --no-pager
-              FAIL=1
-            fi
-
-            # 4. Prometheus scrape targets — node_exporter must be "up"
-            echo "--- Checking Prometheus scrape targets ---"
-            TARGETS=$(curl -s http://127.0.0.1:9090/api/v1/targets)
-            DOWN_COUNT=$(echo "${TARGETS}" | grep -o '"health":"down"' | wc -l)
-            UP_COUNT=$(echo "${TARGETS}"   | grep -o '"health":"up"'   | wc -l)
-            if [ "${DOWN_COUNT}" -gt 0 ]; then
-              echo "FAIL — ${DOWN_COUNT} Prometheus target(s) are DOWN"
-              FAIL=1
-            elif [ "${UP_COUNT}" -gt 0 ]; then
-              echo "PASS — All ${UP_COUNT} Prometheus target(s) are UP"
-            else
-              echo "WARN — No active targets found yet (Prometheus still initializing)"
-            fi
-
-            if [ "$FAIL" -ne 0 ]; then
-              echo ""
-              echo "MONITORING HEALTH CHECK FAILED — see logs above"
-              exit 1
-            fi
-
-            PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || echo "YOUR_EC2_IP")
-            echo ""
-            echo "ALL MONITORING CHECKS PASSED"
-            echo "Grafana URL : http://${PUBLIC_IP}:3001"
-            echo "Next step   : Import Node Exporter dashboard (ID: 1860)"

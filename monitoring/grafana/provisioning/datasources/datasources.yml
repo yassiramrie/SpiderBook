@@ -4,9 +4,9 @@
 # File ini dibaca Grafana saat startup.
 # Prometheus otomatis terdaftar sebagai datasource — tidak perlu setup manual.
 #
-# Cara deploy ke server:
-#   sudo cp -r monitoring/grafana/provisioning /etc/grafana/
-#   sudo systemctl restart grafana-server
+# Mode Docker:
+#   URL menggunakan nama service 'prometheus' (bukan 127.0.0.1).
+#   Docker DNS resolve 'prometheus' → IP container Prometheus.
 # ─────────────────────────────────────────────────────────────────────────────
 
 apiVersion: 1
@@ -15,7 +15,7 @@ datasources:
   - name:      Prometheus
     type:      prometheus
     access:    proxy
-    url:       http://127.0.0.1:9090
+    url:       http://prometheus:9090   # Nama service di docker-compose.yml
     isDefault: true
     editable:  false
     jsonData:
