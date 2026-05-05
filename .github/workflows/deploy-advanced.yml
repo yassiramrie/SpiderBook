@@ -21,7 +21,7 @@ name: Deploy Advanced — Vespa Catalog
 
 on:
   push:
-    branches: [main]
+    branches: [production]
 
 jobs:
 

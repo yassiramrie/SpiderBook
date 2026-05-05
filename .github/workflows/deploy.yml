@@ -97,6 +97,11 @@ jobs:
               curl -fsSL https://get.docker.com | sudo sh
             fi
 
+            # Pastikan Docker Compose plugin tersedia
+            if ! sudo docker compose version &>/dev/null 2>&1; then
+              sudo apt-get update -y && sudo apt-get install -y docker-compose-plugin
+            fi
+
             cd ~/vespa-catalog
 
             # Buat file .env dari secrets CI — TIDAK pernah di-commit ke git!
