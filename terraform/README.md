@@ -40,11 +40,13 @@ are ignored by Git.
 
 Create a GitHub OIDC identity provider in AWS if one does not already exist.
 Create a deploy role whose trust policy is restricted to
-`repo:yassiramrie/SpiderBook:ref:refs/heads/main`. Grant it read access to the
-Terraform state object, read/write/delete access to its `.tflock` object, and
-permission to send commands with `AWS-RunShellScript` to this instance and read
-the resulting SSM command status/output. Do not add AWS access keys or an EC2
-SSH private key to GitHub.
+`repo:yassiramrie/SpiderBook:ref:refs/heads/main`. Grant it `s3:ListBucket` for
+the `spiderbook/` prefix, `s3:GetObject` for the state object, and
+`s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` for its `.tflock` object.
+For SSM, grant `ssm:DescribeInstanceInformation`,
+`ssm:GetCommandInvocation`, and `ssm:SendCommand`; restrict `SendCommand` to
+this EC2 instance and the `AWS-RunShellScript` document. Do not add AWS access
+keys or an EC2 SSH private key to GitHub.
 
 Set these repository **Actions variables**:
 
