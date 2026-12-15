@@ -39,8 +39,11 @@ are ignored by Git.
 ## GitHub Actions
 
 Create a GitHub OIDC identity provider in AWS if one does not already exist.
-Create a deploy role whose trust policy is restricted to
-`repo:yassiramrie/SpiderBook:ref:refs/heads/main`. Grant it `s3:ListBucket` for
+Create a deploy role whose trust policy is restricted to the immutable GitHub
+OIDC subject for this repository:
+`repo:yassiramrie@288062324/SpiderBook@1498084828:ref:refs/heads/main`.
+Repositories created after July 15, 2026 use this subject format by default.
+Grant the role `s3:ListBucket` for
 the `spiderbook/` prefix, `s3:GetObject` for the state object, and
 `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` for its `.tflock` object.
 For SSM, grant `ssm:DescribeInstanceInformation`,
