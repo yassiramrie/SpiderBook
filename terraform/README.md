@@ -1,0 +1,64 @@
+# SpiderBook EC2 and Terraform
+
+Terraform creates a small public web server in `ap-southeast-3`. Only HTTP
+port 80 is public; server administration and deployments use AWS Systems Manager
+(SSM), not SSH. Terraform does not run on every website push.
+
+## One-time setup
+
+1. Install Terraform 1.10+ and AWS CLI, then configure local AWS credentials
+   with permission to create S3, VPC, EC2, and the SSM instance role.
+2. Create the private, versioned state bucket:
+
+   ```powershell
+   $env:TF_VAR_state_bucket_name = "spiderbook-tfstate-choose-a-unique-name"
+   terraform -chdir=terraform/bootstrap init
+   terraform -chdir=terraform/bootstrap apply
+   ```
+
+3. Initialize the EC2 configuration with that bucket and create the server:
+
+   ```powershell
+   $bucket = terraform -chdir=terraform/bootstrap output -raw state_bucket_name
+   terraform -chdir=terraform init `
+     -backend-config="bucket=$bucket" `
+     -backend-config="key=spiderbook/production.tfstate" `
+     -backend-config="region=ap-southeast-3" `
+     -backend-config="encrypt=true" `
+     -backend-config="use_lockfile=true"
+   terraform -chdir=terraform plan
+   terraform -chdir=terraform apply
+   terraform -chdir=terraform output
+   ```
+
+Review the plan before applying; EC2 and its public IPv4 address can incur AWS
+charges. The bootstrap configuration keeps its own state locally; back it up
+securely. The EC2 configuration stores its state in the S3 bucket. State files
+are ignored by Git.
+
+## GitHub Actions
+
+Create a GitHub OIDC identity provider in AWS if one does not already exist.
+Create a deploy role whose trust policy is restricted to
+`repo:yassiramrie/SpiderBook:ref:refs/heads/main`. Grant it read access to the
+Terraform state object, read/write/delete access to its `.tflock` object, and
+permission to send commands with `AWS-RunShellScript` to this instance and read
+the resulting SSM command status/output. Do not add AWS access keys or an EC2
+SSH private key to GitHub.
+
+Set these repository **Actions variables**:
+
+| Variable | Value |
+| --- | --- |
+| `AWS_REGION` | `ap-southeast-3` |
+| `TF_STATE_BUCKET` | Output of the bootstrap Terraform |
+| `AWS_DEPLOY_ROLE_ARN` | ARN of the GitHub OIDC deploy role |
+
+After Terraform has created the EC2 instance and its SSM agent reports online,
+each push to `main` runs checks, reads the instance ID from state, and deploys
+the public repository with SSM. No database or application secrets are needed
+for this static-site deployment.
+
+The old RDS credential formerly present in the repository must still be rotated
+in AWS; rewriting Git history cannot invalidate a credential that was already
+used or copied.

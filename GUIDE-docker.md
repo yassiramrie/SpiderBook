@@ -1,5 +1,9 @@
 # 🛵 Vespa Catalog — Panduan Deployment dengan Docker
 
+> Panduan ini menjelaskan stack Docker lama. Workflow produksi Spiderbooks
+> hanya menjalankan website statis melalui `docker-compose.static.yml`; lihat
+> [panduan Terraform](./terraform/README.md).
+
 > **Untuk siapa?** Developer yang sudah paham dasar-dasar DevSecOps dan ingin
 > belajar containerization: menggantikan RDS, PM2, dan systemd dengan Docker.
 
