@@ -3,12 +3,12 @@
 # ─────────────────────────────────────────────────────────────────────────────
 #
 # Services yang berjalan:
-#   1. postgres      → Database (ganti AWS RDS)         port 5432
-#   2. app           → Node.js Express API               port 3000
+#   1. postgres      → Database (ganti AWS RDS), localhost only
+#   2. app           → Node.js Express API, localhost only
 #   3. nginx         → Reverse proxy + static files      port 8080
-#   4. node-exporter → Metrics OS (CPU, RAM, disk)       port 9100
-#   5. prometheus    → Metrics collector & storage       port 9090
-#   6. grafana       → Dashboard visualisasi             port 3001
+#   4. node-exporter → Metrics OS (CPU, RAM, disk), localhost only
+#   5. prometheus    → Metrics collector & storage, localhost only
+#   6. grafana       → Dashboard visualisasi, localhost only
 #
 # Cara pakai:
 #   cp .env.docker .env          ← siapkan env file
@@ -18,9 +18,9 @@
 #
 # Akses:
 #   http://localhost:8080        ← Frontend (via Nginx)
-#   http://localhost:3000        ← API langsung (opsional, untuk debugging)
+#   http://localhost:3000        ← API langsung (debugging, localhost saja)
 #   http://localhost:3001        ← Grafana
-#   http://localhost:9090        ← Prometheus
+#   http://localhost:9090        ← Prometheus (localhost saja)
 # ─────────────────────────────────────────────────────────────────────────────
 
 services:
@@ -34,12 +34,12 @@ services:
     environment:
       POSTGRES_DB:       vespa_catalog
       POSTGRES_USER:     postgres
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}    # Di-inject dari .env / CI secrets
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data      # Persist data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql  # Auto-run saat DB pertama kali dibuat
     ports:
-      - "5432:5432"   # host:container — bisa diakses dari luar container (opsional)
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d vespa_catalog"]
       interval: 10s
@@ -60,10 +60,10 @@ services:
       DB_PORT:     5432
       DB_NAME:     vespa_catalog
       DB_USER:     postgres
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}   # Harus sama dengan POSTGRES_PASSWORD di atas
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       DB_SSL:      "false"        # Disable SSL untuk koneksi lokal antar container
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       postgres:
         condition: service_healthy  # Tunggu postgres siap sebelum app start
@@ -105,7 +105,7 @@ services:
       - /sys:/host/sys:ro
       - /:/host/root:ro,rslave
     ports:
-      - "9100:9100"
+      - "127.0.0.1:9100:9100"
     restart: unless-stopped
 
   # ── 5. PROMETHEUS ────────────────────────────────────────────────────────────
@@ -122,27 +122,26 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     depends_on:
       - node-exporter
     restart: unless-stopped
 
   # ── 6. GRAFANA ────────────────────────────────────────────────────────────────
   # Dashboard visualisasi. Akses di http://localhost:3001
-  # Default login: admin / [REDACTED]
   # Datasource Prometheus sudah auto-provisioning dari file datasources.yml.
   grafana:
     image: grafana/grafana:latest
     container_name: vespa-grafana
     environment:
       GF_SECURITY_ADMIN_USER:     admin
-      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?Set GF_SECURITY_ADMIN_PASSWORD in .env}    # Di-inject dari .env / CI secrets
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?Set GF_SECURITY_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP:     "false"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
-      - "3001:3000"   # Grafana internal port 3000 → expose ke host port 3001
+      - "127.0.0.1:3001:3000"
     depends_on:
       - prometheus
     restart: unless-stopped

@@ -84,11 +84,12 @@ cd vespa-catalog
 cp .env.docker .env
 ```
 
-File `.env` berisi password yang akan dibaca `docker-compose.yml`:
+File `.env` berisi password yang dibaca `docker-compose.yml`. Ganti kedua
+placeholder dengan password acak yang kuat sebelum menjalankan Compose:
 
 ```env
-DB_PASSWORD=[REDACTED]          # Password PostgreSQL
-GF_SECURITY_ADMIN_PASSWORD=[REDACTED]  # Password Grafana
+DB_PASSWORD=REPLACE_WITH_A_STRONG_DATABASE_PASSWORD
+GF_SECURITY_ADMIN_PASSWORD=REPLACE_WITH_A_STRONG_GRAFANA_PASSWORD
 ```
 
 > **Security Note:** File `.env` sudah ada di `.gitignore` — tidak akan pernah
@@ -116,12 +117,12 @@ docker compose ps
 Output yang benar:
 ```
 NAME                  STATUS          PORTS
-vespa-app             Up              0.0.0.0:3000->3000/tcp
+vespa-app             Up              127.0.0.1:3000->3000/tcp
 vespa-nginx           Up              0.0.0.0:8080->80/tcp
-vespa-postgres        Up (healthy)    0.0.0.0:5432->5432/tcp
-vespa-node-exporter   Up              0.0.0.0:9100->9100/tcp
-vespa-prometheus      Up              0.0.0.0:9090->9090/tcp
-vespa-grafana         Up              0.0.0.0:3001->3000/tcp
+vespa-postgres        Up (healthy)    127.0.0.1:5432->5432/tcp
+vespa-node-exporter   Up              127.0.0.1:9100->9100/tcp
+vespa-prometheus      Up              127.0.0.1:9090->9090/tcp
+vespa-grafana         Up              127.0.0.1:3001->3000/tcp
 ```
 
 ### 1.4 Verifikasi Aplikasi Berjalan
@@ -255,8 +256,8 @@ Buka port berikut di Security Group EC2:
 | 3001 | Grafana Dashboard |
 | 9090 | Prometheus (opsional, bisa tutup) |
 
-> **Security Note:** Port `9100` (Node Exporter) **jangan dibuka** ke internet.
-> Node Exporter hanya diakses oleh Prometheus dari dalam Docker network.
+> **Security Note:** Hanya website (`8080`) yang di-bind ke semua interface.
+> Jangan buka port `3000`, `5432`, `3001`, `9090`, atau `9100` di Security Group.
 
 ---
 
