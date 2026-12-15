@@ -60,12 +60,11 @@
     .avatars span { width: 27px; height: 27px; margin-left: -6px; display: grid; place-items: center; border: 2px solid var(--paper); border-radius: 50%; color: white; background: var(--blue); font-size: 10px; }
     .avatars span:first-child { margin-left: 0; background: var(--red); }
     .avatars span:last-child { background: #d69a36; }
-    .hero-art { min-height: 390px; position: relative; overflow: hidden; display: grid; place-items: center; border-radius: 30px; background: #ead9d5; isolation: isolate; }
-    .hero-art::before { content: ""; position: absolute; z-index: -1; width: 410px; height: 410px; border: 1px solid rgba(38,61,117,.12); border-radius: 50%; box-shadow: 0 0 0 34px rgba(38,61,117,.035), 0 0 0 69px rgba(38,61,117,.03); }
-    .web-lines { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .28; }
-    .reader-art { position: relative; width: min(370px, 78%); filter: drop-shadow(0 26px 18px rgba(35,47,75,.18)); }
-    .art-tag { position: absolute; top: 24px; left: 24px; padding: 9px 12px; border-radius: 10px; background: rgba(255,254,250,.85); color: var(--blue); font-size: 10px; font-weight: 700; transform: rotate(-4deg); }
-    .art-sticker { position: absolute; right: 23px; bottom: 23px; width: 81px; height: 81px; display: grid; place-items: center; border-radius: 50%; color: white; background: var(--red); text-align: center; font: 700 12px/1.1 "Space Grotesk", sans-serif; transform: rotate(9deg); }
+    .hero-art { min-height: 390px; position: relative; overflow: hidden; border-radius: 30px; background: #211a1b; isolation: isolate; }
+    .hero-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+    .hero-caption { position: absolute; z-index: 1; top: 50%; left: clamp(14px, 4%, 24px); width: min(205px, 42%); padding: 16px; transform: translateY(-50%); border: 1px solid rgba(255,255,255,.75); border-radius: 16px; color: var(--ink); background: rgba(250,246,242,.84); box-shadow: 0 10px 28px rgba(30,18,18,.16); backdrop-filter: blur(7px); }
+    .hero-caption strong { display: block; color: var(--red-dark); font: 700 clamp(16px, 2vw, 21px)/1.15 "Space Grotesk", sans-serif; }
+    .hero-caption span { display: block; margin-top: 9px; font-size: clamp(11px, 1.2vw, 13px); line-height: 1.5; }
 
     .benefits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding-bottom: 62px; }
     .benefit { display: flex; align-items: center; gap: 13px; padding: 17px; border: 1px solid var(--line); border-radius: 15px; background: rgba(255,254,250,.65); }
@@ -187,7 +186,6 @@
       .hero h1 { font-size: 53px; }
       .hero-copy { font-size: 13px; }
       .hero-art { min-height: 300px; grid-row: 1; border-radius: 23px; }
-      .reader-art { width: min(290px, 76%); }
       .benefits { grid-template-columns: 1fr; gap: 8px; padding-bottom: 42px; }
       .benefit { padding: 12px; }
       .catalog { padding: 34px 0 54px; }
@@ -248,14 +246,12 @@
             <span>Promo &amp; kabar restock di grup WhatsApp Spiderbooks Store</span>
           </div>
         </div>
-        <div class="hero-art" role="img" aria-label="Maskot laba-laba orisinal sedang membaca buku">
-          <svg class="web-lines" viewBox="0 0 600 450" fill="none" aria-hidden="true">
-            <path d="M0 0 300 225 600 0M0 150l300 75 300-75M0 300l300-75 300 75M0 450l300-225 300 225M150 0l150 225 150-225M150 450l150-225 150 225" stroke="#8A2024" stroke-width="1"/>
-            <path d="M0 0v450M150 0v450M300 0v450M450 0v450M600 0v450" stroke="#8A2024" stroke-width=".6" opacity=".35"/>
-          </svg>
-          <span class="art-tag">BACA SANTAI · TEMUKAN CERITAMU</span>
-          <img class="reader-art" src="assets/spider-reader.svg" alt="" aria-hidden="true" />
-          <span class="art-sticker">SANTAI<br>SAJA<br>DULU</span>
+        <div class="hero-art" role="img" aria-label="Spider-Man sedang membaca buku di jaring laba-laba">
+          <img class="hero-photo" src="assets/hero-spider-reader.jpg" alt="" aria-hidden="true" />
+          <div class="hero-caption">
+            <strong>Yang peting senang aja dulu,</strong>
+            <span>Perihal pengetahuan hak prerogatif Tuhan.</span>
+          </div>
         </div>
       </section>
 
