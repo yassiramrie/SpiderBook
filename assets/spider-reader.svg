@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 360" fill="none">
+  <defs>
+    <linearGradient id="spider-body" x1="150" y1="170" x2="295" y2="285" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#65A99A"/>
+      <stop offset="1" stop-color="#327D78"/>
+    </linearGradient>
+    <linearGradient id="book-pages" x1="150" y1="220" x2="290" y2="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFDF4"/>
+      <stop offset="1" stop-color="#EFE7D8"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#327D78" stroke-linecap="round" stroke-linejoin="round" stroke-width="15">
+    <path d="M164 184c-37-7-58-27-80-60M151 204c-38 6-67-3-95-21M155 229c-36 13-56 32-69 63M173 247c-20 27-25 51-26 76"/>
+    <path d="M276 184c37-7 58-27 80-60M289 204c38 6 67-3 95-21M285 229c36 13 56 32 69 63M267 247c20 27 25 51 26 76"/>
+  </g>
+  <ellipse cx="220" cy="222" rx="80" ry="69" fill="url(#spider-body)"/>
+  <path d="M168 211c12-23 32-34 52-34s40 11 52 34" stroke="#8CC4B0" stroke-linecap="round" stroke-width="8" opacity=".8"/>
+  <circle cx="220" cy="143" r="59" fill="#304553"/>
+  <circle cx="199" cy="139" r="11" fill="#FFF8E6"/>
+  <circle cx="241" cy="139" r="11" fill="#FFF8E6"/>
+  <circle cx="202" cy="140" r="4" fill="#24323E"/>
+  <circle cx="244" cy="140" r="4" fill="#24323E"/>
+  <circle cx="195" cy="116" r="4" fill="#F2C66D"/>
+  <circle cx="212" cy="108" r="4" fill="#F2C66D"/>
+  <circle cx="229" cy="108" r="4" fill="#F2C66D"/>
+  <circle cx="246" cy="116" r="4" fill="#F2C66D"/>
+  <path d="M211 164c5 5 13 5 18 0" stroke="#F2C66D" stroke-linecap="round" stroke-width="3"/>
+  <g stroke="#327D78" stroke-linecap="round" stroke-linejoin="round" stroke-width="11">
+    <path d="M170 202c-14 8-24 19-30 34"/>
+    <path d="M270 202c14 8 24 19 30 34"/>
+  </g>
+  <circle cx="141" cy="239" r="8" fill="#F2C66D"/>
+  <circle cx="299" cy="239" r="8" fill="#F2C66D"/>
+  <path d="M220 224c-27-17-52-22-79-11v66c28-9 54-5 79 13v-68Z" fill="url(#book-pages)" stroke="#6D6570" stroke-linejoin="round" stroke-width="3"/>
+  <path d="M220 224c27-17 52-22 79-11v66c-28-9-54-5-79 13v-68Z" fill="url(#book-pages)" stroke="#6D6570" stroke-linejoin="round" stroke-width="3"/>
+  <path d="M220 224v68" stroke="#C9BDAA" stroke-width="3"/>
+  <path d="M155 229c18-5 36-2 51 6m-50 7c16-4 31-2 44 5m79-18c-18-5-36-2-51 6m50 7c-16-4-31-2-44 5" stroke="#D68A63" stroke-linecap="round" stroke-width="3" opacity=".8"/>
+</svg>
