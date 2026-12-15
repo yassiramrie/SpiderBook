@@ -57,11 +57,14 @@ jobs:
             -backend-config="region=$AWS_REGION" \
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
-          terraform -chdir=terraform output -raw instance_id >> "$GITHUB_OUTPUT"
+          instance_id=$(terraform -chdir=terraform output -raw instance_id)
+          test -n "$instance_id" || { echo "Terraform state returned an empty instance_id"; exit 1; }
+          printf 'instance_id=%s\n' "$instance_id" >> "$GITHUB_OUTPUT"
       - name: Wait for SSM and deploy latest main
         env:
           INSTANCE_ID: ${{ steps.instance.outputs.instance_id }}
         run: |
+          test -n "$INSTANCE_ID" || { echo "Terraform instance_id output is empty"; exit 1; }
           for attempt in $(seq 1 36); do
             state=$(aws ssm describe-instance-information \
               --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
