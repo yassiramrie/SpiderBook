@@ -75,7 +75,7 @@ jobs:
           host:     ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key:      ${{ secrets.EC2_SSH_KEY }}
-          source:   "server.js,package.json,package-lock.json,init.sql,index.html,Dockerfile,.dockerignore,docker-compose.yml,nginx,monitoring"
+          source:   "server.js,package.json,init.sql,index.html,assets,Dockerfile,.dockerignore,docker-compose.yml,nginx,monitoring"
           target:   "~/vespa-catalog"
 
       # ── STEP 2: SSH ke EC2 → Install Docker → Deploy ─────────────────────────

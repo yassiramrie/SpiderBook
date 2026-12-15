@@ -71,7 +71,7 @@ services:
 
   # ── 3. NGINX ──────────────────────────────────────────────────────────────────
   # Reverse proxy yang:
-  #   - Serve index.html (frontend) di http://localhost:8080
+  #   - Serve index.html dan assets/ (frontend) di http://localhost:8080
   #   - Proxy API request (/health, /register, /login) ke app:3000
   #
   # Dengan ini frontend dan backend satu origin → tidak ada CORS issue.
@@ -84,6 +84,7 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro  # Config
       - ./index.html:/usr/share/nginx/html/index.html:ro       # Frontend
+      - ./assets:/usr/share/nginx/html/assets:ro                # Logo & foto buku
     depends_on:
       - app
     restart: unless-stopped

@@ -230,7 +230,7 @@ GitHub Actions aktif (deploy.yml)
         ↓
 [Step 3] appleboy/ssh-action → SSH ke EC2, jalankan commands:
           - Install Nginx (jika belum)
-          - Copy index.html ke /var/www/html/
+          - Copy index.html dan folder assets/ ke /var/www/html/
           - Restart Nginx
           - npm install & pm2 restart backend
 ```

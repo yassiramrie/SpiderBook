@@ -27,7 +27,7 @@
 [Browser]
     │
     ▼
-[Nginx container :8080]  ← Serve index.html + proxy API request
+[Nginx container :8080]  ← Serve index.html/assets + proxy API request
     │
     ▼
 [App container :3000]    ← Node.js / Express (server.js)
@@ -163,6 +163,7 @@ vespa-catalog/
 │
 ├── nginx/
 │   └── nginx.conf          ← Config Nginx: serve HTML + proxy API
+├── assets/                 ← Logo & foto buku yang ditampilkan di website
 │
 └── monitoring/
     └── prometheus.yml      ← Config scrape targets Prometheus
