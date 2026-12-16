@@ -80,7 +80,7 @@ jobs:
               "mkdir -p /opt/spiderbook",
               "if [ -d /opt/spiderbook/.git ]; then git -C /opt/spiderbook fetch --depth 1 origin main && git -C /opt/spiderbook reset --hard FETCH_HEAD; else git clone --depth 1 --branch main \($repo) /opt/spiderbook; fi",
               "cd /opt/spiderbook && docker compose -f docker-compose.static.yml up -d --force-recreate",
-              "for attempt in $(seq 1 10); do if curl --fail --silent --show-error http://127.0.0.1/health; then exit 0; fi; sleep 3; done; echo Health check failed after container recreation; exit 1"
+              "for attempt in $(seq 1 60); do if curl --fail --silent --show-error --resolve spiderbooks.my.id:443:127.0.0.1 https://spiderbooks.my.id/health; then exit 0; fi; sleep 5; done; echo HTTPS certificate health check failed after container recreation; exit 1"
             ]
           }')
           command_id=$(aws ssm send-command \

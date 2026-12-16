@@ -1,8 +1,11 @@
 # SpiderBook EC2 and Terraform
 
-Terraform creates a small public web server in `ap-southeast-3`. Only HTTP
-port 80 is public; server administration and deployments use AWS Systems Manager
-(SSM), not SSH. Terraform does not run on every website push.
+Terraform creates a small public web server in `ap-southeast-3`. HTTP port 80
+and HTTPS port 443 are public; server administration and deployments use AWS
+Systems Manager (SSM), not SSH. Terraform does not run on every website push.
+The static-site deployment uses Caddy to obtain and renew free Let's Encrypt
+certificates automatically. Keep both Caddy data volumes when updating the
+container so certificate state persists.
 
 ## One-time setup
 
@@ -63,6 +66,10 @@ After Terraform has created the EC2 instance and its SSM agent reports online,
 each push to `main` runs checks, reads the instance ID from state, and deploys
 the public repository with SSM. No database or application secrets are needed
 for this static-site deployment.
+
+The domain's A records for `spiderbooks.my.id` and `www.spiderbooks.my.id` must
+point to the EC2 public IP before Caddy can issue certificates. Caddy serves
+both names over HTTPS and redirects HTTP requests automatically.
 
 The old RDS credential formerly present in the repository must still be rotated
 in AWS; rewriting Git history cannot invalidate a credential that was already

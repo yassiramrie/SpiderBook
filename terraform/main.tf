@@ -81,13 +81,21 @@ resource "aws_route_table_association" "public" {
 
 resource "aws_security_group" "web" {
   name        = "${var.project_name}-web"
-  description = "Public HTTP only; administration uses AWS Systems Manager."
+  description = "Public HTTP and HTTPS; administration uses AWS Systems Manager."
   vpc_id      = aws_vpc.spiderbook.id
 
   ingress {
-    description = "Public website"
+    description = "Public HTTP website"
     from_port   = 80
     to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "Public HTTPS website"
+    from_port   = 443
+    to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }

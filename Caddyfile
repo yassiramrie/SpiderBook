@@ -1,0 +1,8 @@
+spiderbooks.my.id, www.spiderbooks.my.id {
+    root * /usr/share/caddy
+
+    @health path /health
+    respond @health "ok" 200
+
+    file_server
+}
