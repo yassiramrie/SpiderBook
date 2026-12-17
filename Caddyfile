@@ -1,8 +1,18 @@
+{
+    admin 0.0.0.0:2019
+    metrics
+}
+
 spiderbooks.my.id, www.spiderbooks.my.id {
     root * /usr/share/caddy
 
     @health path /health
     respond @health "ok" 200
+
+    log {
+        output file /data/caddy-access.log
+        format json
+    }
 
     file_server
 }

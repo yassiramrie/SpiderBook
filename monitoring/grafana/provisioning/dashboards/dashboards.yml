@@ -16,7 +16,7 @@ apiVersion: 1
 providers:
   - name:            'default'
     orgId:           1
-    folder:          'Vespa Monitoring'
+    folder:          'Spiderbooks Monitoring'
     type:            file
     disableDeletion: false
     editable:        true

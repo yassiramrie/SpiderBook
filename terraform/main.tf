@@ -127,6 +127,11 @@ resource "aws_iam_role_policy_attachment" "ssm_managed_instance" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
+  role       = aws_iam_role.ec2_ssm.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+}
+
 resource "aws_iam_instance_profile" "ec2_ssm" {
   name = "${var.project_name}-ec2-ssm"
   role = aws_iam_role.ec2_ssm.name
@@ -154,10 +159,119 @@ resource "aws_instance" "web" {
     delete_on_termination = true
   }
 
-  depends_on = [aws_iam_role_policy_attachment.ssm_managed_instance]
+  depends_on = [
+    aws_iam_role_policy_attachment.ssm_managed_instance,
+    aws_iam_role_policy_attachment.cloudwatch_agent
+  ]
 
   tags = {
     Name    = "${var.project_name}-web"
     Project = "SpiderBook"
   }
+}
+
+resource "aws_cloudwatch_log_group" "otel" {
+  name              = "/spiderbook/otel"
+  retention_in_days = 14
+
+  tags = {
+    Project = "SpiderBook"
+  }
+}
+
+resource "aws_sns_topic" "alerts" {
+  name = "${var.project_name}-alerts"
+
+  tags = {
+    Project = "SpiderBook"
+  }
+}
+
+resource "aws_sns_topic_subscription" "email" {
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
+resource "aws_cloudwatch_metric_alarm" "cpu" {
+  alarm_name          = "${var.project_name}-cpu-high"
+  alarm_description   = "CPU utilization has exceeded 80 percent."
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 3
+  datapoints_to_alarm = 2
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/EC2"
+  period              = 300
+  statistic           = "Average"
+  threshold           = 80
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    InstanceId = aws_instance.web.id
+  }
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "status_check" {
+  alarm_name          = "${var.project_name}-status-check-failed"
+  alarm_description   = "The EC2 instance or system status check failed."
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "StatusCheckFailed"
+  namespace           = "AWS/EC2"
+  period              = 60
+  statistic           = "Maximum"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    InstanceId = aws_instance.web.id
+  }
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}
+
+resource "aws_cloudwatch_dashboard" "spiderbook" {
+  dashboard_name = "SpiderBook-EC2"
+  dashboard_body = jsonencode({
+    widgets = [
+      {
+        type   = "metric"
+        x      = 0
+        y      = 0
+        width  = 12
+        height = 6
+        properties = {
+          title  = "EC2 CPU utilization"
+          region = var.aws_region
+          period = 300
+          stat   = "Average"
+          metrics = [
+            ["AWS/EC2", "CPUUtilization", "InstanceId", aws_instance.web.id]
+          ]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 0
+        width  = 12
+        height = 6
+        properties = {
+          title  = "EC2 status checks"
+          region = var.aws_region
+          period = 60
+          stat   = "Maximum"
+          metrics = [
+            ["AWS/EC2", "StatusCheckFailed", "InstanceId", aws_instance.web.id],
+            ["AWS/EC2", "StatusCheckFailed_Instance", "InstanceId", aws_instance.web.id],
+            ["AWS/EC2", "StatusCheckFailed_System", "InstanceId", aws_instance.web.id]
+          ]
+        }
+      }
+    ]
+  })
 }

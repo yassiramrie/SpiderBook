@@ -15,3 +15,9 @@ variable "project_name" {
   type        = string
   default     = "spiderbook"
 }
+
+variable "alert_email" {
+  description = "Email address for CloudWatch alarm notifications."
+  type        = string
+  default     = "yassiramrien97@gmail.com"
+}

@@ -34,6 +34,10 @@ container so certificate state persists.
    terraform -chdir=terraform output
    ```
 
+The Terraform configuration also creates a CloudWatch dashboard, CPU/status
+alarms, an SNS email subscription, and a log group for OpenTelemetry. Confirm
+the SNS email subscription from the inbox specified by `alert_email`.
+
 Review the plan before applying; EC2 and its public IPv4 address can incur AWS
 charges. The bootstrap configuration keeps its own state locally; back it up
 securely. The EC2 configuration stores its state in the S3 bucket. State files
@@ -66,6 +70,21 @@ After Terraform has created the EC2 instance and its SSM agent reports online,
 each push to `main` runs checks, reads the instance ID from state, and deploys
 the public repository with SSM. No database or application secrets are needed
 for this static-site deployment.
+
+Set the GitHub Actions secret `GRAFANA_ADMIN_PASSWORD` before deploying the
+monitoring stack. Grafana is bound only to `127.0.0.1` and should be opened
+through SSM port forwarding:
+
+```powershell
+aws ssm start-session --target i-01238cac4d71ec645 `
+  --document-name AWS-StartPortForwardingSession `
+  --parameters '{"portNumber":["3001"],"localPortNumber":["3001"]}'
+```
+
+Then open `http://localhost:3001` and sign in as `admin`. The monitoring stack
+contains Node Exporter, Prometheus, Grafana, Blackbox Exporter, and an
+OpenTelemetry Collector. The collector exports host and Caddy metrics to
+CloudWatch and sends Caddy access logs to `/spiderbook/otel`.
 
 The domain's A records for `spiderbooks.my.id` and `www.spiderbooks.my.id` must
 point to the EC2 public IP before Caddy can issue certificates. Caddy serves
