@@ -10,7 +10,9 @@ spiderbooks.my.id, www.spiderbooks.my.id {
     respond @health "ok" 200
 
     log {
-        output file /data/caddy-access.log
+        output file /data/caddy-access.log {
+            mode 0644
+        }
         format json
     }
 
