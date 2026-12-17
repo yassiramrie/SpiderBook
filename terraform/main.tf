@@ -179,6 +179,11 @@ resource "aws_cloudwatch_log_group" "otel" {
   }
 }
 
+resource "aws_cloudwatch_log_stream" "otel_caddy" {
+  name           = "caddy-access"
+  log_group_name = aws_cloudwatch_log_group.otel.name
+}
+
 resource "aws_sns_topic" "alerts" {
   name = "${var.project_name}-alerts"
 
