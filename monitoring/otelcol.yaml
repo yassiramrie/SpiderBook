@@ -73,7 +73,7 @@ processors:
 
 exporters:
   otlphttp/metrics:
-    endpoint: https://monitoring.ap-southeast-3.amazonaws.com/v1/metrics
+    endpoint: https://monitoring.ap-southeast-3.amazonaws.com
     auth:
       authenticator: sigv4auth/metrics
   otlphttp/logs:
